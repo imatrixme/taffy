@@ -5,6 +5,11 @@
 - Reject invalid grid spans in CSS and recognize `auto` and `span` independently of case in grid placements.
 - Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
+- `length()` and `percent()` work with `Option<T>` for any type they support, rather than only `Option<f32>`.
+
+### Breaking changes
+
+- `Style::gap`, `FlexboxContainerStyle::gap` and `GridContainerStyle::gap` are now a `Size<Option<LengthPercentage>>`, where `None` is the CSS value `normal`. Gaps written with `length()`, `percent()` or `zero()` don't need to change; other values need to be wrapped in `Some`.
 
 ## 0.17.0
 
