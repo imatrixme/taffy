@@ -139,3 +139,41 @@ fn flex_border_box_item_is_floored_at_padding_while_shrinking() {
     let widths: Vec<f32> = [a, b, c].iter().map(|n| t.layout(*n).unwrap().size.width).collect();
     assert_eq!(widths, vec![10.0, 10.0, 10.0]);
 }
+
+/// A size handed down by the parent is still floored at the padding and border of the container,
+/// whichever layout mode the container uses.
+#[test]
+fn container_stretched_below_its_padding_and_border() {
+    let containers = [
+        Style { display: Display::Flex, flex_direction: FlexDirection::Row, ..Default::default() },
+        Style { display: Display::Flex, flex_direction: FlexDirection::Column, ..Default::default() },
+        Style { display: Display::Block, ..Default::default() },
+        Style { display: Display::Grid, ..Default::default() },
+    ];
+    for container in containers {
+        let mode = format!("{:?} {:?}", container.display, container.flex_direction);
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let content = taffy
+            .new_leaf(Style { size: Size { width: length(1.0), height: length(0.0) }, ..Default::default() })
+            .unwrap();
+        let item = taffy
+            .new_with_children(Style { padding: Rect::length(1.0), border: Rect::length(2.0), ..container }, &[content])
+            .unwrap();
+
+        // The content box of the row is 0 tall, so the item is stretched to 0.
+        let row = taffy
+            .new_with_children(
+                Style {
+                    size: Size { width: auto(), height: length(2.0) },
+                    padding: Rect::length(1.0),
+                    ..Default::default()
+                },
+                &[item],
+            )
+            .unwrap();
+        taffy.compute_layout(row, Size::MAX_CONTENT).unwrap();
+
+        assert_eq!(taffy.layout(item).unwrap().size, Size { width: 7.0, height: 6.0 }, "{mode}");
+        assert_eq!(taffy.layout(row).unwrap().size.height, 2.0, "{mode}");
+    }
+}
