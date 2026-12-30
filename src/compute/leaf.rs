@@ -48,7 +48,7 @@ where
             let style_min_size = style
                 .min_size()
                 .maybe_resolve(parent_size, &resolve_calc_value)
-                .maybe_apply_aspect_ratio(aspect_ratio)
+                .maybe_transfer_limit(aspect_ratio, style.size())
                 .maybe_add(box_sizing_adjustment);
             let style_max_size =
                 style.max_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment);
@@ -126,7 +126,8 @@ where
     // Measure node
     let measured_size = measure_function(
         match run_mode {
-            RunMode::ComputeSize => known_dimensions,
+            // The caller's sizes are border-box sizes; content is measured in the content box.
+            RunMode::ComputeSize => known_dimensions.maybe_sub(content_box_inset.sum_axes()).maybe_max(Size::ZERO),
             RunMode::PerformLayout => Size::NONE,
             RunMode::PerformHiddenLayout => unreachable!(),
         },
