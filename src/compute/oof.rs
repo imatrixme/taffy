@@ -564,14 +564,14 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
     let mut min_size = child_style
         .min_size()
         .maybe_resolve(area_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
+        .maybe_transfer_limit(aspect_ratio, child_style.size())
         .maybe_add(box_sizing_adjustment)
         .or(padding_border_sum.map(Some))
         .maybe_max(padding_border_sum);
     let max_size = child_style
         .max_size()
         .maybe_resolve(area_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
+        .maybe_transfer_limit(aspect_ratio, child_style.size())
         .maybe_add(box_sizing_adjustment);
     let mut known_dimensions = style_size.maybe_clamp(min_size, max_size);
 
@@ -712,7 +712,28 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
                 SizingMode::ContentSize,
                 Line::FALSE,
             );
-            known_dimensions.unwrap_or(measured_size)
+            // patched: a height that is auto follows the ratio from the width the content has, and is no less than
+            // the content (css-sizing-4, 4.1).
+            let ratio = aspect_ratio.filter(|_| size_style.height.is_auto() && known_dimensions.height.is_none());
+            let width =
+                known_dimensions.width.unwrap_or(measured_size.width).maybe_clamp(min_size.width, max_size.width);
+            let least = if overflow.y.is_scroll_container() { 0.0 } else { measured_size.height };
+            let height = ratio.map_or(measured_size.height, |ratio| f32_max(width / ratio, least));
+            // Without a ratio the height is that at the width within the limits
+            let height = if known_dimensions.height.is_none() && ratio.is_none() && width != measured_size.width {
+                tree.measure_child_size(
+                    candidate.node,
+                    Size { width: Some(width), height: None },
+                    area_size.map(Some),
+                    available_space,
+                    SizingMode::ContentSize,
+                    crate::AbsoluteAxis::Vertical,
+                    Line::FALSE,
+                )
+            } else {
+                height
+            };
+            Size { width, height: known_dimensions.height.unwrap_or(height) }
         }
     }
     .maybe_clamp(min_size, max_size);

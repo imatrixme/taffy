@@ -19,6 +19,7 @@ mod hand_written {
     mod negative_available_space;
     #[cfg(all(feature = "flexbox", feature = "grid", feature = "block_layout"))]
     mod oof_hoisting;
+    mod patched;
     mod position;
     mod relayout;
     mod root_constraints;

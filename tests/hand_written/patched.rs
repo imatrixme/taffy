@@ -1,0 +1,223 @@
+//! What this fork changes, see `PATCHES.md`. Every expected number is what Chrome 159 gives.
+#[cfg(all(test, feature = "flexbox"))]
+mod patched {
+    use taffy::prelude::*;
+
+    /// Words of these widths, 20px high, that wrap. A text that wraps takes all the width it is given.
+    type Words = &'static [f32];
+
+    fn measure(known: Size<Option<f32>>, space: Size<AvailableSpace>, words: Option<&mut Words>) -> Size<f32> {
+        let Some(words) = words else { return known.unwrap_or(Size::ZERO) };
+        let limit = known.width.unwrap_or(match space.width {
+            AvailableSpace::Definite(width) => width,
+            AvailableSpace::MinContent => 0.0,
+            AvailableSpace::MaxContent => f32::INFINITY,
+        });
+        let (mut x, mut lines) = (0.0, 1);
+        for word in words.iter() {
+            if x > 0.0 && x + word > limit {
+                (x, lines) = (0.0, lines + 1);
+            }
+            x += word;
+        }
+        let widest = words.iter().copied().fold(0.0, f32::max);
+        let width = limit.min(words.iter().sum()).max(widest);
+        Size { width: known.width.unwrap_or(width), height: known.height.unwrap_or(lines as f32 * 20.0) }
+    }
+
+    fn layout(tree: &mut TaffyTree<Words>, root: NodeId) {
+        tree.compute_layout_with_measure(root, Size::MAX_CONTENT, |inputs, _, words, style| {
+            taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, space| measure(known, space, words))
+        })
+        .unwrap();
+    }
+    fn rect(tree: &TaffyTree<Words>, node: NodeId) -> [f32; 4] {
+        let l = tree.layout(node).unwrap();
+        [l.location.x, l.location.y, l.size.width, l.size.height]
+    }
+    fn column() -> Style {
+        Style { display: Display::Flex, flex_direction: FlexDirection::Column, ..Default::default() }
+    }
+    fn row() -> Style {
+        Style { display: Display::Flex, ..Default::default() }
+    }
+    fn wide(width: f32) -> Size<Dimension> {
+        Size { width: length(width), height: auto() }
+    }
+    fn high(height: f32) -> Size<Dimension> {
+        Size { width: auto(), height: length(height) }
+    }
+
+    /// A size measured under one parent height was given back under another.
+    #[test]
+    fn percentage_height_follows_the_parent() {
+        let mut tree = TaffyTree::<Words>::new();
+        let content = tree.new_leaf(Style { size: high(150.0), flex_shrink: 0.0, ..Default::default() }).unwrap();
+        let style = Style {
+            position: Position::Absolute,
+            size: Size { width: length(80.0), height: Dimension::max_content() },
+            max_size: Size { width: auto(), height: percent(0.5) },
+            ..column()
+        };
+        let inner = tree.new_with_children(style, &[content]).unwrap();
+        let outer = |height| Style { size: Size { width: length(300.0), height: length(height) }, ..row() };
+        let root = tree.new_with_children(outer(100.0), &[inner]).unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, inner)[3], 50.0);
+        tree.set_style(root, outer(200.0)).unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, inner)[3], 100.0);
+    }
+
+    /// Text in a box with a padding wrapped as if it had the padding's width too.
+    #[test]
+    fn text_wraps_inside_the_padding() {
+        let mut tree = TaffyTree::<Words>::new();
+        let padding = Rect { left: length(20.0), right: length(20.0), top: zero(), bottom: zero() };
+        let text = tree
+            .new_leaf_with_context(Style { size: wide(100.0), padding, ..Default::default() }, &[30.0, 30.0, 30.0])
+            .unwrap();
+        let root = tree.new_with_children(Style { size: wide(300.0), ..column() }, &[text]).unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, text), [0.0, 0.0, 100.0, 40.0]);
+    }
+
+    /// A row in a column that does not stretch it was as wide as its text on one line, out of the column.
+    #[test]
+    fn a_row_shrinks_to_the_space_there_is() {
+        let mut tree = TaffyTree::<Words>::new();
+        let text = tree.new_leaf_with_context(Style::default(), &[40.0, 40.0, 40.0, 40.0]).unwrap();
+        let inner = tree.new_with_children(row(), &[text]).unwrap();
+        let root = tree
+            .new_with_children(Style { size: wide(100.0), align_items: AlignItems::CENTER, ..column() }, &[inner])
+            .unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, inner), [0.0, 0.0, 100.0, 40.0]);
+        assert_eq!(rect(&tree, root)[3], 40.0);
+    }
+
+    /// The items' own widths count when the width is found, whatever their flex basis.
+    #[test]
+    fn width_of_growing_items() {
+        let mut tree = TaffyTree::<Words>::new();
+        let item = Style { flex_grow: 1.0, flex_basis: length(0.0), ..Default::default() };
+        let items = [(); 2].map(|_| tree.new_leaf_with_context(item.clone(), &[40.0, 40.0]).unwrap());
+        let inner = tree.new_with_children(row(), &items).unwrap();
+        let root = tree
+            .new_with_children(Style { size: wide(300.0), align_items: AlignItems::FLEX_START, ..column() }, &[inner])
+            .unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, inner), [0.0, 0.0, 160.0, 20.0]);
+    }
+
+    /// A box counted with its own `min-width` as its flex base size.
+    #[test]
+    fn min_size_is_not_the_flex_base_size() {
+        let mut tree = TaffyTree::<Words>::new();
+        let empty = tree.new_leaf(Style::default()).unwrap();
+        let min = Style { min_size: Size { width: length(100.0), height: auto() }, flex_grow: 1.0, ..row() };
+        let first = tree.new_with_children(min, &[empty]).unwrap();
+        let second = tree.new_leaf(Style { flex_grow: 1.0, ..Default::default() }).unwrap();
+        let root =
+            tree.new_with_children(Style { size: Size::from_lengths(300.0, 10.0), ..row() }, &[first, second]).unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, first)[2], 150.0);
+        assert_eq!(rect(&tree, second)[2], 150.0);
+    }
+
+    /// A column that wraps is as wide as its lines side by side, and wraps the same way when it is placed.
+    #[test]
+    fn column_that_wraps() {
+        let mut tree = TaffyTree::<Words>::new();
+        let items = [30.0, 50.0, 70.0]
+            .map(|w| tree.new_leaf(Style { size: Size::from_lengths(w, 60.0), ..Default::default() }).unwrap());
+        let style = Style {
+            flex_wrap: FlexWrap::Wrap,
+            max_size: Size { width: auto(), height: length(130.0) },
+            gap: Size { width: length(9.0), height: zero() },
+            ..column()
+        };
+        let inner = tree.new_with_children(style, &items).unwrap();
+        let root = tree
+            .new_with_children(Style { size: wide(1000.0), align_items: AlignItems::FLEX_START, ..row() }, &[inner])
+            .unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, inner), [0.0, 0.0, 129.0, 120.0]);
+        assert_eq!(items.map(|item| rect(&tree, item)[0]), [0.0, 0.0, 59.0]);
+    }
+
+    /// An item that is too wide for its line keeps to its start.
+    #[test]
+    fn auto_margin_without_room() {
+        let mut tree = TaffyTree::<Words>::new();
+        let margin = Rect { left: auto(), right: zero(), top: zero(), bottom: zero() };
+        let item = tree.new_leaf(Style { size: wide(136.0), margin, ..Default::default() }).unwrap();
+        let root = tree.new_with_children(Style { size: wide(56.0), ..column() }, &[item]).unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, item)[0], 0.0);
+    }
+
+    /// A percentage of a height that is not known is no minimum at all, not the automatic one.
+    #[test]
+    fn unresolved_percentage_minimum() {
+        let mut tree = TaffyTree::<Words>::new();
+        let content = tree.new_leaf(Style { size: high(110.0), ..Default::default() }).unwrap();
+        let min_size = Size { width: auto(), height: percent(1.0) };
+        let item = tree.new_with_children(Style { min_size, flex_basis: length(13.0), ..row() }, &[content]).unwrap();
+        let inner = tree.new_with_children(column(), &[item]).unwrap();
+        let root = tree.new_with_children(Style { size: wide(390.0), ..column() }, &[inner]).unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, item), [0.0, 0.0, 390.0, 13.0]);
+    }
+
+    /// Nor is a height known that follows from the content of the parent.
+    #[test]
+    fn percentage_of_a_content_height() {
+        let mut tree = TaffyTree::<Words>::new();
+        let text = tree.new_leaf_with_context(Style::default(), &[40.0]).unwrap();
+        let min_size = Size { width: auto(), height: percent(1.0) };
+        let content = tree.new_leaf(Style::default()).unwrap();
+        let item = tree.new_with_children(Style { min_size, ..row() }, &[content]).unwrap();
+        let middle = tree.new_with_children(Style { align_items: AlignItems::CENTER, ..row() }, &[text, item]).unwrap();
+        let outer = tree.new_with_children(Style { align_items: AlignItems::FLEX_START, ..row() }, &[middle]).unwrap();
+        let root = tree.new_with_children(Style { size: wide(390.0), ..column() }, &[outer]).unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, middle), [0.0, 0.0, 40.0, 20.0]);
+        assert_eq!(rect(&tree, item), [40.0, 10.0, 0.0, 0.0]);
+    }
+
+    /// The items of a column that wraps can be wider than it. Their height is that at their own width.
+    #[test]
+    fn item_wider_than_a_column_that_wraps() {
+        let mut tree = TaffyTree::<Words>::new();
+        let padding = |top, bottom| Rect { left: zero(), right: zero(), top: length(top), bottom: length(bottom) };
+        let first = tree.new_leaf(Style { padding: padding(11.0, 0.0), ..Default::default() }).unwrap();
+        let second =
+            tree.new_leaf(Style { size: wide(192.0), padding: padding(0.0, 14.0), ..Default::default() }).unwrap();
+        let item = tree.new_with_children(Style { flex_wrap: FlexWrap::Wrap, ..row() }, &[first, second]).unwrap();
+        let wrapping = Style { flex_wrap: FlexWrap::Wrap, size: wide(94.0), ..column() };
+        let inner = tree.new_with_children(wrapping, &[item]).unwrap();
+        let root = tree.new_with_children(Style { size: Size::from_lengths(390.0, 844.0), ..row() }, &[inner]).unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, item), [0.0, 0.0, 192.0, 14.0]);
+    }
+
+    /// A box is as high as it needs to be at the width its `max-width` leaves it.
+    #[test]
+    fn height_at_the_limited_width() {
+        let mut tree = TaffyTree::<Words>::new();
+        let padding = |top| Rect { left: zero(), right: zero(), top: length(top), bottom: zero() };
+        let first = tree.new_leaf(Style { size: wide(69.0), padding: padding(12.0), ..Default::default() }).unwrap();
+        let second = tree.new_leaf(Style { padding: padding(19.0), ..Default::default() }).unwrap();
+        let style = Style {
+            position: Position::Absolute,
+            flex_wrap: FlexWrap::Wrap,
+            max_size: Size { width: length(66.0), height: auto() },
+            ..row()
+        };
+        let item = tree.new_with_children(style, &[first, second]).unwrap();
+        let root = tree.new_with_children(Style { size: Size::from_lengths(390.0, 844.0), ..row() }, &[item]).unwrap();
+        layout(&mut tree, root);
+        assert_eq!(rect(&tree, item), [0.0, 0.0, 66.0, 31.0]);
+    }
+}
