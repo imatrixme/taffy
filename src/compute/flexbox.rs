@@ -1560,6 +1560,12 @@ fn content_based_width(
         .max(inset - constants.scrollbar_gutter.x)
 }
 
+/// The limits of an item's width, with those its height's limits set through the aspect ratio.
+fn item_width_limits(item: &FlexItem) -> (Option<f32>, Option<f32>) {
+    let limits = |limit: Size<Option<f32>>| limit.maybe_transfer_limit(item.aspect_ratio, item.size_style).width;
+    (limits(item.min_size), limits(item.max_size))
+}
+
 /// The largest min-content or max-content contribution (outer width) of the items, without regard to flexing.
 fn widest_item(
     tree: &mut impl LayoutFlexboxContainer,
@@ -1569,8 +1575,9 @@ fn widest_item(
     items: &[FlexItem],
 ) -> f32 {
     items.iter().fold(0.0, |widest: f32, item| {
+        let (min_width, max_width) = item_width_limits(item);
         let width = item_content_width(tree, constants, available_space, constraint, item)
-            .maybe_clamp(item.min_size.width, item.max_size.width)
+            .maybe_clamp(min_width, max_width)
             .max((item.padding + item.border).horizontal_axis_sum());
         widest.max(width + item.margin.horizontal_axis_sum())
     })
@@ -1632,8 +1639,9 @@ fn row_content_width(
         } else {
             flexed_content_width(tree, constants, available_space, constraint, item)
         };
+        let (min_width, max_width) = item_width_limits(item);
         sum += width
-            .maybe_clamp(item.min_size.width, item.max_size.width)
+            .maybe_clamp(min_width, max_width)
             .max(item.resolved_minimum_main_size)
             .max((item.padding + item.border).horizontal_axis_sum())
             + item.margin.horizontal_axis_sum();

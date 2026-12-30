@@ -26,6 +26,7 @@ The yardstick is what browsers do, not what the previous version of this crate d
 - In a wrapping column, items of `auto` width that are not stretched fit the width of their line.
 - An `auto` margin without room keeps the item at the start.
 - Wrapping has a tolerance of 1/64 px, the unit browsers lay out in.
+- The limits of an item's height limit its content width through the aspect ratio.
 - An absolutely positioned box is measured for its height at the width it ends up with.
 
 ## Changes to the interface
@@ -39,6 +40,8 @@ The yardstick is what browsers do, not what the previous version of this crate d
 Random flexbox trees (rows, columns, wrapping, growing, shrinking, limits, percentages, margins, text, absolute
 boxes), up to 29 nodes: 4 of 40,000 differ. Three are a wrapping column with negative margins and a height that follows
 from its content; one is a rounding of 1/64 px. Not compared: baselines, aspect ratios, right to left.
+Known: in a column whose width follows from its content, an item with an aspect ratio keeps the height of its content
+where Chrome derives it from the width.
 
 ## Following upstream
 

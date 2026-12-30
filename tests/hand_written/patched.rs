@@ -220,4 +220,31 @@ mod patched {
         layout(&mut tree, root);
         assert_eq!(rect(&tree, item), [0.0, 0.0, 66.0, 31.0]);
     }
+
+    /// The limits of an item's height limit its width too, and so the width its container fits to.
+    #[test]
+    fn a_container_fits_a_width_that_follows_from_limits_of_the_height() {
+        let cases: [(Style, Option<f32>, Option<f32>, Words, f32); 4] = [
+            (column(), Some(90.0), None, &[], 100.0),
+            (column(), None, Some(40.0), &[60.0], 50.0),
+            (row(), Some(90.0), None, &[], 100.0),
+            (row(), None, Some(40.0), &[60.0], 50.0),
+        ];
+        for (container, min, max, words, expected) in cases {
+            let mut tree = TaffyTree::<Words>::new();
+            let limit = |height: Option<f32>| Size { width: auto(), height: height.map_or(auto(), length) };
+            let style = Style {
+                min_size: limit(min),
+                max_size: limit(max),
+                aspect_ratio: Some(1.0),
+                box_sizing: BoxSizing::ContentBox,
+                padding: Rect::length(5.0),
+                ..Default::default()
+            };
+            let item = tree.new_leaf_with_context(style, words).unwrap();
+            let container = tree.new_with_children(container, &[item]).unwrap();
+            layout(&mut tree, container);
+            assert_eq!((rect(&tree, container)[2], rect(&tree, item)[2]), (expected, expected));
+        }
+    }
 }
