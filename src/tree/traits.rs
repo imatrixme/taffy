@@ -390,6 +390,19 @@ pub trait LayoutBlockContainer: LayoutPartialTree {
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_block_child_style(&self, child_node_id: NodeId) -> Self::BlockItemStyle<'_>;
 
+    /// patched: for a float met among the text of the lines after it: the top and bottom of the line it is met in,
+    /// below where those lines start, and the room the text before it leaves there. `width` and `height`: the content
+    /// box's; `bands`: what floats take of it, as a top, a bottom, a left and a right.
+    fn float_spot(
+        &mut self,
+        _node_id: NodeId,
+        _width: f32,
+        _height: Option<f32>,
+        _bands: &[[f32; 4]],
+    ) -> Option<[f32; 3]> {
+        None
+    }
+
     /// Compute the specified node's size or full layout given the specified constraints
     #[cfg(feature = "block_layout")]
     fn compute_block_child_layout(

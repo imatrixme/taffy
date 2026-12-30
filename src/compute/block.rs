@@ -260,6 +260,19 @@ impl BlockContext<'_> {
         slot
     }
 
+    /// patched: what floats take of this block's border box, from the top down: a top and a bottom, and how far in
+    /// from the left and the right.
+    pub fn bands(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
+        self.bfc.float_context.bands().map(|[top, bottom, left, right]| {
+            [
+                top - self.y_offset,
+                bottom - self.y_offset,
+                (left - self.insets.left).max(0.0),
+                (right - self.insets.right).max(0.0),
+            ]
+        })
+    }
+
     /// Get the bottom of lowest relevant float for the specific clear property
     pub fn cleared_threshold(&self, clear: Clear) -> Option<f32> {
         self.bfc.float_context.cleared_threshold(clear).map(|threshold| threshold - self.y_offset)
@@ -349,6 +362,10 @@ struct BlockItem {
 
     /// Whether the child is a non-independent block or inline node
     is_in_same_bfc: bool,
+
+    /// patched: goes beside floats: its lines are its parent's own, or it has a formatting context of its own
+    #[cfg(feature = "float_layout")]
+    is_beside_floats: bool,
 
     #[cfg(feature = "float_layout")]
     /// The `float` style of the node
@@ -446,12 +463,12 @@ pub fn compute_block_layout(
     let min_size = style
         .min_size()
         .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
+        .maybe_transfer_limit(aspect_ratio, style.size())
         .maybe_add(box_sizing_adjustment);
     let max_size = style
         .max_size()
         .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
+        .maybe_transfer_limit(aspect_ratio, style.size())
         .maybe_add(box_sizing_adjustment);
     let clamped_style_size = if inputs.sizing_mode == SizingMode::InherentSize {
         style
@@ -570,12 +587,12 @@ fn compute_inner(
     let min_size = style
         .min_size()
         .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
+        .maybe_transfer_limit(aspect_ratio, style.size())
         .maybe_add(box_sizing_adjustment);
     let max_size = style
         .max_size()
         .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
+        .maybe_transfer_limit(aspect_ratio, style.size())
         .maybe_add(box_sizing_adjustment);
 
     // css-sizing-4: a definite size in one axis transfers through `aspect-ratio`
@@ -641,8 +658,9 @@ fn compute_inner(
     // 2. Compute container width
     let container_outer_width = known_dimensions.width.unwrap_or_else(|| {
         let available_width = available_space.width.maybe_sub(content_box_inset.horizontal_axis_sum());
-        let intrinsic_width = determine_content_based_container_width(tree, &items, available_width)
-            + content_box_inset.horizontal_axis_sum();
+        let intrinsic_width =
+            determine_content_based_container_width(tree, &items, available_width, container_content_box_size.height)
+                + content_box_inset.horizontal_axis_sum();
         intrinsic_width.maybe_clamp(min_size.width, max_size.width).maybe_max(Some(padding_border_size.width))
     });
 
@@ -993,6 +1011,8 @@ fn generate_item_list(
                 min_content_width_cap,
                 is_in_same_bfc,
                 #[cfg(feature = "float_layout")]
+                is_beside_floats: !is_in_same_bfc || child_style.is_lines(),
+                #[cfg(feature = "float_layout")]
                 float,
                 #[cfg(feature = "float_layout")]
                 clear: child_style.clear(),
@@ -1005,12 +1025,12 @@ fn generate_item_list(
                 min_size: child_style
                     .min_size()
                     .maybe_resolve(node_inner_size, |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(aspect_ratio)
+                    .maybe_transfer_limit(aspect_ratio, child_style.size())
                     .maybe_add(box_sizing_adjustment),
                 max_size: child_style
                     .max_size()
                     .maybe_resolve(node_inner_size, |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(aspect_ratio)
+                    .maybe_transfer_limit(aspect_ratio, child_style.size())
                     .maybe_add(box_sizing_adjustment),
                 overflow,
                 contain,
@@ -1097,12 +1117,17 @@ fn determine_content_based_container_width(
     tree: &mut impl LayoutPartialTree,
     items: &[BlockItem],
     available_width: AvailableSpace,
+    // patched: what `height: 100%` of a picture is of, which makes its width.
+    height: Option<f32>,
 ) -> f32 {
     let available_space = Size { width: available_width, height: AvailableSpace::MinContent };
 
     let mut max_child_width = 0.0;
     #[cfg(feature = "float_layout")]
     let mut float_contribution = FloatIntrinsicWidthCalculator::new(available_width);
+    // patched: floats (left, right) the next in-flow box goes beside: a line has room for all of them.
+    #[cfg(feature = "float_layout")]
+    let mut beside = [0.0f32; 2];
     for item in items.iter().filter(|item| !item.position.is_out_of_flow()) {
         let known_dimensions = item.size.maybe_clamp(item.min_size, item.max_size);
 
@@ -1120,7 +1145,7 @@ fn determine_content_based_container_width(
             let width = tree.measure_child_size(
                 item.node_id,
                 known_dimensions,
-                Size::NONE,
+                Size { width: None, height },
                 Size { width: item_available_width, height: available_space.height },
                 SizingMode::InherentSize,
                 crate::AbsoluteAxis::Horizontal,
@@ -1143,7 +1168,33 @@ fn determine_content_based_container_width(
         #[cfg(feature = "float_layout")]
         if let Some(direction) = item.float.float_direction() {
             float_contribution.add_float(width, direction, item.clear);
+            if matches!(item.clear, Clear::Left | Clear::Both) {
+                beside[0] = 0.0;
+            }
+            if matches!(item.clear, Clear::Right | Clear::Both) {
+                beside[1] = 0.0;
+            }
+            beside[direction as usize] += width;
             continue;
+        }
+
+        #[cfg(feature = "float_layout")]
+        if width > 0.0 {
+            let [mut left, mut right] = core::mem::take(&mut beside);
+            if matches!(item.clear, Clear::Left | Clear::Both) {
+                left = 0.0;
+            }
+            if matches!(item.clear, Clear::Right | Clear::Both) {
+                right = 0.0;
+            }
+            if item.is_beside_floats && left + right > 0.0 {
+                let line = match available_space.width {
+                    AvailableSpace::MinContent => 0.0,
+                    AvailableSpace::MaxContent => left + right + width,
+                    AvailableSpace::Definite(available) => (left + right + width).min(available),
+                };
+                max_child_width = f32_max(max_child_width, line);
+            }
         }
 
         max_child_width = f32_max(max_child_width, width);
@@ -1377,6 +1428,19 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                 } else {
                     committed_y_offset + active_collapsible_margin_set.resolve()
                 };
+
+                // patched: a float among text stands beside the line it is met in, or under it without room.
+                let (y, inset) = (y_offset_for_float, resolved_content_box_inset);
+                let bands: Vec<[f32; 4]> = block_ctx
+                    .bands()
+                    .map(|[top, bottom, left, right]| [top - y, bottom - y, left - inset.left, right - inset.right])
+                    .collect();
+                let y_offset_for_float = y_offset_for_float
+                    + match tree.float_spot(item.node_id, container_inner_width, parent_size.height, &bands) {
+                        Some([top, _, room]) if margin_box.width <= room + FIT_TOLERANCE => top,
+                        Some([_, bottom, _]) => bottom,
+                        None => 0.0,
+                    };
 
                 let mut location = block_ctx.place_floated_box(
                     item.node_id.into(),

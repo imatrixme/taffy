@@ -644,6 +644,16 @@ impl Size<Option<f32>> {
             None => self,
         }
     }
+
+    /// patched: a least or greatest size, passed through `aspect_ratio` to the other axis. Only an axis whose own
+    /// size is `auto` follows the ratio, so only that one takes the other's limit (css-sizing-4, 4.1).
+    pub(crate) fn maybe_transfer_limit(self, aspect_ratio: Option<f32>, size: Size<Dimension>) -> Size<Option<f32>> {
+        let both = self.maybe_apply_aspect_ratio(aspect_ratio);
+        Size {
+            width: if size.width.is_auto() { both.width } else { self.width },
+            height: if size.height.is_auto() { both.height } else { self.height },
+        }
+    }
 }
 
 impl<T> Size<Option<T>> {

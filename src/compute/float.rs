@@ -637,6 +637,11 @@ impl FloatContext {
         }
     }
 
+    /// patched: the segments, as a top, a bottom and what is taken on the left and on the right
+    pub fn bands(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
+        self.segments.iter().map(|s| [s.y.start, s.y.end, s.insets.left, s.insets.right])
+    }
+
     /// Search for a space suitable for laying out non-floated content into
     ///
     /// The returned slot avoids the floats beside any part of `height` below its top edge (a line

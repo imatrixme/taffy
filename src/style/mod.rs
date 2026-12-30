@@ -727,6 +727,8 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// Is it a replaced element like an image or video? Implies `is_compressible_replaced`.
     /// <https://html.spec.whatwg.org/multipage/rendering.html#replaced-elements>
     pub item_is_replaced: bool,
+    /// patched: whether the item is lines of its parent's own (an anonymous block)
+    pub item_is_lines: bool,
     /// Is it a compressible replaced element that is not a replaced element (a form control with
     /// an intrinsic size)? <https://drafts.csswg.org/css-sizing-3/#compressible>
     pub item_is_compressible_replaced: bool,
@@ -894,6 +896,7 @@ impl<S: CheapCloneStr> Style<S> {
         display: Display::DEFAULT,
         item_is_table: false,
         item_is_replaced: false,
+        item_is_lines: false,
         item_is_compressible_replaced: false,
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
@@ -1229,6 +1232,11 @@ impl<T: BlockContainerStyle> BlockContainerStyle for &'_ T {
 #[cfg(feature = "block_layout")]
 impl<S: CheapCloneStr> BlockItemStyle for Style<S> {
     #[inline(always)]
+    fn is_lines(&self) -> bool {
+        self.item_is_lines
+    }
+
+    #[inline(always)]
     fn is_table(&self) -> bool {
         self.item_is_table
     }
@@ -1263,6 +1271,11 @@ impl<S: CheapCloneStr> BlockItemStyle for Style<S> {
 
 #[cfg(feature = "block_layout")]
 impl<T: BlockItemStyle> BlockItemStyle for &'_ T {
+    #[inline(always)]
+    fn is_lines(&self) -> bool {
+        (*self).is_lines()
+    }
+
     #[inline(always)]
     fn is_table(&self) -> bool {
         (*self).is_table()
@@ -1677,6 +1690,7 @@ mod tests {
             display: Default::default(),
             item_is_table: false,
             item_is_replaced: false,
+            item_is_lines: false,
             item_is_compressible_replaced: false,
             box_sizing: Default::default(),
             #[cfg(feature = "float_layout")]

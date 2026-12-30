@@ -27,6 +27,12 @@ pub trait BlockContainerStyle: CoreStyle {
 
 /// The set of styles required for a Block layout item (child of a Block container)
 pub trait BlockItemStyle: CoreStyle {
+    /// patched: whether the item is lines of its parent's own (an anonymous block), which floats before it are among.
+    #[inline(always)]
+    fn is_lines(&self) -> bool {
+        false
+    }
+
     /// Whether the item is a table. Table children are handled specially in block layout.
     #[inline(always)]
     fn is_table(&self) -> bool {
