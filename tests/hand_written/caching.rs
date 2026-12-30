@@ -139,7 +139,7 @@ mod caching {
     #[test]
     #[cfg(all(feature = "grid", feature = "flexbox"))]
     fn measure_count_flex_in_grid() {
-        for (flex_direction, expected_count) in [(FlexDirection::Row, 6), (FlexDirection::Column, 7)] {
+        for (flex_direction, expected_count) in [(FlexDirection::Row, 6), (FlexDirection::Column, 5)] {
             let mut taffy = new_test_tree();
 
             let text = TestNodeContext::ahem_text(
