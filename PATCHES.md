@@ -14,8 +14,9 @@ The yardstick is what browsers do, not what the previous version of this crate d
 | Cache: compare the whole parent size | `tree/cache.rs` | the cache key includes the parent's height |
 | Leaf: measure content in the content box | `compute/leaf.rs` | `ComputeSize` subtracts padding and border |
 | Flexbox: settle the width before measuring heights | `compute/flexbox.rs`, `compute/oof.rs` | `tests/hand_written/patched.rs` passes without it |
+| Flexbox: limits of the height limit an item's content width | `compute/flexbox.rs` | as above |
 
-## Rules of the last commit
+## Rules of the flexbox commits
 
 - The width of an item is settled, and clamped by its own limits, before its height is measured.
 - Items of a wrapping container are not treated as stretched while they are measured.
