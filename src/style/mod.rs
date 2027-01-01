@@ -729,6 +729,9 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     pub item_is_replaced: bool,
     /// patched: whether the item is lines of its parent's own (an anonymous block)
     pub item_is_lines: bool,
+    /// patched: inline-size containment: children do not contribute to the node's own width
+    /// (`container-type: inline-size`), so they may depend on it
+    pub contain_inline_size: bool,
     /// Is it a compressible replaced element that is not a replaced element (a form control with
     /// an intrinsic size)? <https://drafts.csswg.org/css-sizing-3/#compressible>
     pub item_is_compressible_replaced: bool,
@@ -897,6 +900,7 @@ impl<S: CheapCloneStr> Style<S> {
         item_is_table: false,
         item_is_replaced: false,
         item_is_lines: false,
+        contain_inline_size: false,
         item_is_compressible_replaced: false,
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
@@ -1691,6 +1695,7 @@ mod tests {
             item_is_table: false,
             item_is_replaced: false,
             item_is_lines: false,
+            contain_inline_size: false,
             item_is_compressible_replaced: false,
             box_sizing: Default::default(),
             #[cfg(feature = "float_layout")]

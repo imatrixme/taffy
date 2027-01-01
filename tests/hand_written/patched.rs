@@ -247,4 +247,36 @@ mod patched {
             assert_eq!((rect(&tree, container)[2], rect(&tree, item)[2]), (expected, expected));
         }
     }
+
+    /// `container-type: inline-size`: the width comes from outside, the height from the content.
+    #[test]
+    fn inline_size_containment_ignores_the_width_of_children() {
+        let cases: [(Style, Style, [f32; 4]); 5] = [
+            // not stretched: only its own padding
+            (Style { align_items: AlignItems::FLEX_START, ..column() }, Style::default(), [0.0, 0.0, 10.0, 30.0]),
+            (column(), Style::default(), [0.0, 0.0, 390.0, 30.0]),
+            (row(), Style { flex_grow: 1.0, ..Default::default() }, [0.0, 0.0, 390.0, 844.0]),
+            (
+                row(),
+                Style { min_size: Size { width: length(50.0), height: auto() }, ..Default::default() },
+                [0.0, 0.0, 50.0, 844.0],
+            ),
+            (
+                row(),
+                Style { size: Size { width: length(80.0), height: auto() }, ..Default::default() },
+                [0.0, 0.0, 80.0, 844.0],
+            ),
+        ];
+        for (root, item, expected) in cases {
+            let mut tree = TaffyTree::<Words>::new();
+            let child = tree.new_leaf(Style { size: Size::from_lengths(200.0, 20.0), ..Default::default() }).unwrap();
+            let item = tree
+                .new_with_children(Style { contain_inline_size: true, padding: Rect::length(5.0), ..item }, &[child])
+                .unwrap();
+            let root =
+                tree.new_with_children(Style { size: Size::from_lengths(390.0, 844.0), ..root }, &[item]).unwrap();
+            layout(&mut tree, root);
+            assert_eq!(rect(&tree, item), expected);
+        }
+    }
 }

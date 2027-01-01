@@ -15,6 +15,7 @@ The yardstick is what browsers do, not what the previous version of this crate d
 | Leaf: measure content in the content box | `compute/leaf.rs` | `ComputeSize` subtracts padding and border |
 | Flexbox: settle the width before measuring heights | `compute/flexbox.rs`, `compute/oof.rs` | `tests/hand_written/patched.rs` passes without it |
 | Flexbox: limits of the height limit an item's content width | `compute/flexbox.rs` | as above |
+| Inline-size containment (`container-type: inline-size`) | `style`, `tree/taffy_tree.rs` | upstream has container query support |
 
 ## Rules of the flexbox commits
 
@@ -33,6 +34,7 @@ The yardstick is what browsers do, not what the previous version of this crate d
 ## Changes to the interface
 
 - `Style::item_is_lines`, `BlockItemStyle::is_lines` (default `false`)
+- `Style::contain_inline_size` (default `false`), honoured by `TaffyTree`
 - `LayoutBlockContainer::float_spot` (default `None`)
 - A measure function gets content-box sizes in `known_dimensions`, never border-box sizes.
 

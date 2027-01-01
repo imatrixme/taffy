@@ -314,8 +314,14 @@ where
         //   - Else call the passed closure (below) to compute the result
         //
         // If there was no cache match and a new result needs to be computed then that result will be added to the cache
-        compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
-            let display_mode = tree.taffy.nodes[node_id.into()].style.display;
+        compute_cached_layout(self, node_id, inputs, |tree, node_id, mut inputs| {
+            let style = &tree.taffy.nodes[node_id.into()].style;
+            let display_mode = style.display;
+            if style.contain_inline_size && inputs.known_dimensions.width.is_none() {
+                // As wide as it would be without children
+                let empty = compute_leaf_layout(inputs, style, |_, _| 0.0, |_, _| Size::ZERO);
+                inputs.known_dimensions.width = Some(empty.size.width);
+            }
             let has_children = tree.child_count(node_id) > 0;
 
             debug_log!(display_mode);
