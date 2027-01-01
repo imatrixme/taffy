@@ -117,6 +117,12 @@ pub(crate) fn finalize_scrollable_overflow(
 ) -> ScrollableOverflow {
     let size = Size { width: f32_max(size.width, 0.0), height: f32_max(size.height, 0.0) };
     let reversed = if is_scroll_container {
+        // Nothing can be seen of a box without area and of content that does not give it one.
+        if f32_max(rect.right, size.width) <= f32_min(rect.left, 0.0)
+            || f32_max(rect.bottom, size.height) <= f32_min(rect.top, 0.0)
+        {
+            return ScrollableOverflow::new(Rect::ZERO, reversed);
+        }
         if reversed.x {
             rect.right = f32_min(rect.right, size.width);
         } else {

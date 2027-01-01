@@ -279,4 +279,41 @@ mod patched {
             assert_eq!(rect(&tree, item), expected);
         }
     }
+
+    /// How far a scroll container goes: to the end of the margin boxes and its own padding, as they are without
+    /// `position: relative`, whether or not they have area.
+    #[cfg(feature = "content_size")]
+    #[test]
+    fn scroll_containers_reach_the_margins_of_their_items() {
+        let tall =
+            |width: f32| Style { size: Size::from_lengths(width, 150.0), flex_shrink: 0.0, ..Default::default() };
+        let below =
+            |bottom: LengthPercentageAuto, item: Style| Style { margin: Rect { bottom, ..Rect::zero() }, ..item };
+        let moved = Style {
+            position: Position::Relative,
+            inset: Rect { top: length(-30.0), ..Rect::auto() },
+            ..below(length(20.0), tall(50.0))
+        };
+        let cases: [(Style, f32); 6] = [
+            (tall(50.0), 70.0),
+            (below(length(20.0), tall(50.0)), 90.0),
+            (below(length(-20.0), tall(50.0)), 60.0),
+            (below(auto(), tall(50.0)), 70.0),
+            (moved, 90.0),
+            (tall(0.0), 70.0),
+        ];
+        for (item, expected) in cases {
+            let mut tree = TaffyTree::<Words>::new();
+            let item = tree.new_leaf(item).unwrap();
+            let container = Style {
+                overflow: taffy::Point { x: taffy::Overflow::Hidden, y: taffy::Overflow::Hidden },
+                size: Size::from_lengths(100.0, 100.0),
+                padding: Rect::length(10.0),
+                ..column()
+            };
+            let container = tree.new_with_children(container, &[item]).unwrap();
+            layout(&mut tree, container);
+            assert_eq!(tree.layout(container).unwrap().scroll_height(), expected);
+        }
+    }
 }

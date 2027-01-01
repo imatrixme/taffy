@@ -2920,7 +2920,7 @@ fn calculate_flex_item(
     total_offset_main: &mut f32,
     total_offset_cross: f32,
     line_offset_cross: f32,
-    #[cfg(feature = "content_size")] total_overflow_rect: &mut Rect<f32>,
+    #[cfg(feature = "content_size")] total_overflow: &mut LineOverflow,
     #[cfg(feature = "content_size")] overflow_container: &ScrollableOverflowContainer,
     constants: &AlgoConstants,
 ) {
@@ -3028,10 +3028,39 @@ fn calculate_flex_item(
             item.overflow,
             item.contain,
             overflow_container,
-            item.margin,
+            Rect::ZERO,
         );
-        *total_overflow_rect = total_overflow_rect.union(contribution);
+        total_overflow.boxes = total_overflow.boxes.union(contribution);
+
+        // The margin box without `position: relative`, also of a box without area. A negative margin takes no more
+        // than there is, and an `auto` one nothing.
+        let end = |margin: f32, is_auto: bool| if is_auto { f32_max(margin, 0.0) } else { margin };
+        let right = end(item.margin.right, item.margin_is_auto.right);
+        let bottom = end(item.margin.bottom, item.margin_is_auto.bottom);
+        let (x, y) = if direction.is_row() {
+            (if is_rtl_row { -main_relative_inset } else { main_relative_inset }, cross_relative_inset)
+        } else {
+            (cross_relative_inset, main_relative_inset)
+        };
+        let (left, top) = (contribution_location.x - x, contribution_location.y - y);
+        let margin_box = Rect {
+            left: left - item.margin.left,
+            right: left + f32_max(size.width + right, 0.0),
+            top: top - item.margin.top,
+            bottom: top + f32_max(size.height + bottom, 0.0),
+        };
+        total_overflow.margin_boxes = Some(total_overflow.margin_boxes.map_or(margin_box, |all| all.union(margin_box)));
     }
+}
+
+/// What the items of a container take up.
+#[cfg(feature = "content_size")]
+struct LineOverflow {
+    /// Their border boxes and what overflows those.
+    boxes: Rect<f32>,
+    /// Their margin boxes, before relative positioning. A scroll container can be scrolled to the end of these and its
+    /// own padding after them.
+    margin_boxes: Option<Rect<f32>>,
 }
 
 /// Calculates the layout line
@@ -3040,7 +3069,7 @@ fn calculate_layout_line(
     tree: &mut impl LayoutFlexboxContainer,
     line: &mut FlexLine,
     total_offset_cross: &mut f32,
-    #[cfg(feature = "content_size")] overflow_rect: &mut Rect<f32>,
+    #[cfg(feature = "content_size")] overflow: &mut LineOverflow,
     #[cfg(feature = "content_size")] overflow_container: &ScrollableOverflowContainer,
     constants: &AlgoConstants,
 ) {
@@ -3069,7 +3098,7 @@ fn calculate_layout_line(
                 *total_offset_cross,
                 line_offset_cross,
                 #[cfg(feature = "content_size")]
-                overflow_rect,
+                overflow,
                 #[cfg(feature = "content_size")]
                 overflow_container,
                 constants,
@@ -3084,7 +3113,7 @@ fn calculate_layout_line(
                 *total_offset_cross,
                 line_offset_cross,
                 #[cfg(feature = "content_size")]
-                overflow_rect,
+                overflow,
                 #[cfg(feature = "content_size")]
                 overflow_container,
                 constants,
@@ -3111,7 +3140,8 @@ fn final_layout_pass(
             - constants.border.sum_axes()
             - Size { width: constants.scrollbar_gutter.x, height: constants.scrollbar_gutter.y },
         reversed: constants.scroll_origin_reversed(),
-        padding: constants.padding,
+        // The padding goes around all margin boxes together, below.
+        padding: Rect::ZERO,
     };
     let mut total_offset_cross = if constants.is_column && constants.layout_direction.is_rtl() {
         constants.container_size.width - constants.content_box_inset.cross_end(constants.dir)
@@ -3119,8 +3149,8 @@ fn final_layout_pass(
         constants.content_box_inset.cross_start(constants.dir)
     };
 
-    #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
-    let mut overflow_rect = Rect::ZERO;
+    #[cfg(feature = "content_size")]
+    let mut overflow = LineOverflow { boxes: Rect::ZERO, margin_boxes: None };
 
     if constants.is_wrap_reverse {
         for line in flex_lines.iter_mut().rev() {
@@ -3129,7 +3159,7 @@ fn final_layout_pass(
                 line,
                 &mut total_offset_cross,
                 #[cfg(feature = "content_size")]
-                &mut overflow_rect,
+                &mut overflow,
                 #[cfg(feature = "content_size")]
                 &overflow_container,
                 constants,
@@ -3142,12 +3172,27 @@ fn final_layout_pass(
                 line,
                 &mut total_offset_cross,
                 #[cfg(feature = "content_size")]
-                &mut overflow_rect,
+                &mut overflow,
                 #[cfg(feature = "content_size")]
                 &overflow_container,
                 constants,
             );
         }
+    }
+
+    #[cfg(not(feature = "content_size"))]
+    let overflow_rect = Rect::ZERO;
+    #[cfg(feature = "content_size")]
+    let mut overflow_rect = overflow.boxes;
+    #[cfg(feature = "content_size")]
+    if let Some(all) = overflow.margin_boxes.filter(|_| constants.is_scroll_container) {
+        let padding = constants.padding;
+        overflow_rect = overflow_rect.union(Rect {
+            left: all.left - padding.left,
+            right: all.right + padding.right,
+            top: all.top - padding.top,
+            bottom: all.bottom + padding.bottom,
+        });
     }
 
     #[cfg(feature = "content_size")]

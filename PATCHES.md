@@ -15,6 +15,7 @@ The yardstick is what browsers do, not what the previous version of this crate d
 | Leaf: measure content in the content box | `compute/leaf.rs` | `ComputeSize` subtracts padding and border |
 | Flexbox: settle the width before measuring heights | `compute/flexbox.rs`, `compute/oof.rs` | `tests/hand_written/patched.rs` passes without it |
 | Flexbox: limits of the height limit an item's content width | `compute/flexbox.rs` | as above |
+| Flexbox: how far a scroll container goes | `compute/flexbox.rs`, `compute/common/scrollable_overflow.rs` | `scroll_containers_reach_the_margins_of_their_items` passes without it |
 | Inline-size containment (`container-type: inline-size`) | `style`, `tree/taffy_tree.rs` | upstream has container query support |
 
 ## Rules of the flexbox commits
@@ -31,6 +32,14 @@ The yardstick is what browsers do, not what the previous version of this crate d
 - The limits of an item's height limit its content width through the aspect ratio.
 - An absolutely positioned box is measured for its height at the width it ends up with.
 
+## How far a flex container scrolls
+
+- To the end of its items' margin boxes, and then its own padding once.
+- `position: relative` does not take an item's place away, and its moved box counts as well.
+- A negative margin at the end takes no more than the size of the item; an `auto` one that had to become negative takes
+  nothing.
+- Items without area count. A scroll container without area whose content has none either does not scroll.
+
 ## Changes to the interface
 
 - `Style::item_is_lines`, `BlockItemStyle::is_lines` (default `false`)
@@ -43,6 +52,8 @@ The yardstick is what browsers do, not what the previous version of this crate d
 Random flexbox trees (rows, columns, wrapping, growing, shrinking, limits, percentages, margins, text, absolute
 boxes), up to 29 nodes: 4 of 40,000 differ. Three are a wrapping column with negative margins and a height that follows
 from its content; one is a rounding of 1/64 px. Not compared: baselines, aspect ratios, right to left.
+How far scroll containers go, in the same kind of trees: 22 of 20,000 differ (177 of 4,000 before the patch). What is
+left are absolutely positioned boxes on the unreachable side of a container without area.
 Known: in a column whose width follows from its content, an item with an aspect ratio keeps the height of its content
 where Chrome derives it from the width.
 
