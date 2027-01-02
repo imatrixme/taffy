@@ -16,6 +16,7 @@ The yardstick is what browsers do, not what the previous version of this crate d
 | Flexbox: settle the width before measuring heights | `compute/flexbox.rs`, `compute/oof.rs` | `tests/hand_written/patched.rs` passes without it |
 | Flexbox: limits of the height limit an item's content width | `compute/flexbox.rs` | as above |
 | Flexbox: how far a scroll container goes | `compute/flexbox.rs`, `compute/common/scrollable_overflow.rs` | `scroll_containers_reach_the_margins_of_their_items` passes without it |
+| Images: limits, minimum size and grid rows | `compute/flexbox.rs`, `compute/leaf.rs`, `geometry.rs` | `images_shrink_to_their_own_size` and `grid_rows_follow_images_that_fit` pass without it |
 | Inline-size containment (`container-type: inline-size`) | `style`, `tree/taffy_tree.rs` | upstream has container query support |
 
 ## Rules of the flexbox commits
@@ -31,6 +32,14 @@ The yardstick is what browsers do, not what the previous version of this crate d
 - Wrapping has a tolerance of 1/64 px, the unit browsers lay out in.
 - The limits of an item's height limit its content width through the aspect ratio.
 - An absolutely positioned box is measured for its height at the width it ends up with.
+
+## Rules for images and other items with a ratio
+
+- An `auto` side is limited by its own limit and by the other side's through the ratio, whichever is stricter.
+- The automatic minimum of an image is its own size, or what stretching makes of it, not what a given side makes of it.
+- A side that follows from a flexed one through the ratio follows it after flexing.
+- The height of an image follows its width; the floor of its own height is for other content only.
+- Not handled: the ratio an image has by itself applies to its content box in browsers, here to its border box.
 
 ## How far a flex container scrolls
 

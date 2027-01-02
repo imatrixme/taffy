@@ -48,10 +48,13 @@ where
             let style_min_size = style
                 .min_size()
                 .maybe_resolve(parent_size, &resolve_calc_value)
-                .maybe_transfer_limit(aspect_ratio, style.size())
+                .maybe_transfer_min(aspect_ratio, style.size())
                 .maybe_add(box_sizing_adjustment);
-            let style_max_size =
-                style.max_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment);
+            let mut style_max_size = style.max_size().maybe_resolve(parent_size, &resolve_calc_value);
+            if style.is_replaced() {
+                style_max_size = style_max_size.maybe_transfer_max(aspect_ratio, style.size());
+            }
+            let style_max_size = style_max_size.maybe_add(box_sizing_adjustment);
 
             (style_size, style_min_size, style_max_size, aspect_ratio)
         }
@@ -63,6 +66,7 @@ where
         padding_border: pb_sum,
         box_sizing_adjustment,
         aspect_ratio,
+        is_replaced: style.is_replaced(),
     };
     let node_size = sizing.preferred_size(known_dimensions, style_size);
 
@@ -187,6 +191,8 @@ struct LeafSizing {
     box_sizing_adjustment: Size<f32>,
     /// Preferred width-to-height ratio.
     aspect_ratio: Option<f32>,
+    /// An image follows its ratio; anything else is at least as high as its content.
+    is_replaced: bool,
 }
 
 impl LeafSizing {
@@ -214,6 +220,7 @@ impl LeafSizing {
         let width = self.clamp_width(preferred.width.unwrap_or(measured.width));
         let height = match (preferred.height, self.aspect_ratio) {
             (Some(height), _) => height,
+            (None, Some(ratio)) if self.is_replaced => self.height_from_width(width, ratio),
             (None, Some(ratio)) => f32_max(measured.height, self.height_from_width(width, ratio)),
             (None, None) => measured.height,
         };

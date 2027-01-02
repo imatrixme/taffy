@@ -162,11 +162,11 @@ pub(super) fn align_and_position_item(
         .maybe_add(box_sizing_adjustment)
         .or(padding_border_size.map(Some))
         .maybe_max(padding_border_size)
-        .maybe_transfer_limit(aspect_ratio, style.size());
+        .maybe_transfer_min(aspect_ratio, style.size());
     let max_size = style
         .max_size()
         .maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis))
-        .maybe_transfer_limit(aspect_ratio, style.size())
+        .maybe_transfer_max(aspect_ratio, style.size())
         .maybe_add(box_sizing_adjustment);
 
     // Resolve `normal` alignment (the default if alignment is set on neither the parent or the node itself)

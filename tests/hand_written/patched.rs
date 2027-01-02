@@ -316,4 +316,87 @@ mod patched {
             assert_eq!(tree.layout(container).unwrap().scroll_height(), expected);
         }
     }
+
+    /// Images of these sizes, never wider than what they are in, and how large they get.
+    fn images(container: Style, items: &[([f32; 2], Style)]) -> Vec<[f32; 2]> {
+        let mut tree = TaffyTree::<[f32; 2]>::new();
+        let items: Vec<NodeId> = items
+            .iter()
+            .map(|(natural, style)| {
+                let style = Style {
+                    item_is_replaced: true,
+                    aspect_ratio: style.aspect_ratio.or(Some(natural[0] / natural[1])),
+                    max_size: Size { width: percent(1.0), ..style.max_size },
+                    ..style.clone()
+                };
+                tree.new_leaf_with_context(style, *natural).unwrap()
+            })
+            .collect();
+        let container = tree.new_with_children(container, &items).unwrap();
+        tree.compute_layout_with_measure(container, Size::MAX_CONTENT, |inputs, _, natural, style| {
+            taffy::compute_leaf_layout(
+                inputs,
+                style,
+                |_, _| 0.0,
+                |known, _| {
+                    let [width, height] = natural.map_or([0.0; 2], |natural| *natural);
+                    let ratio = width / height;
+                    match (known.width, known.height) {
+                        (Some(width), None) => Size { width, height: width / ratio },
+                        (None, Some(height)) => Size { width: height * ratio, height },
+                        known => Size { width: known.0.unwrap_or(width), height: known.1.unwrap_or(height) },
+                    }
+                },
+            )
+        })
+        .unwrap();
+        items.iter().map(|&item| tree.layout(item).unwrap().size).map(|size| [size.width, size.height]).collect()
+    }
+
+    /// An image shrinks to its own size rather than to its given one, and both its limits apply to both its sides.
+    #[test]
+    fn images_shrink_to_their_own_size() {
+        let limited = Style {
+            max_size: Size { width: auto(), height: LengthPercentageAuto::length(64.0) },
+            ..Default::default()
+        };
+        let items = [
+            ([60.0, 40.0], Style::default()),
+            ([60.0, 40.0], Style { size: wide(80.0), ..Default::default() }),
+            ([60.0, 40.0], Style { size: high(80.0), ..Default::default() }),
+            ([600.0, 300.0], limited),
+        ];
+        let container = Style {
+            size: wide(390.0),
+            gap: Size { width: length(8.0), height: zero() },
+            align_items: AlignItems::CENTER,
+            ..row()
+        };
+        assert_eq!(images(container, &items), [[60.0, 40.0], [60.0, 40.0], [120.0, 80.0], [128.0, 64.0]]);
+    }
+
+    /// A row of a grid is as high as the images in it are once they fit their columns.
+    #[test]
+    #[cfg(feature = "grid")]
+    fn grid_rows_follow_images_that_fit() {
+        let items = [
+            ([300.0, 200.0], Style::default()),
+            ([300.0, 200.0], Style { size: Size::from_percent(1.0, 1.0), ..Default::default() }),
+            (
+                [300.0, 200.0],
+                Style {
+                    size: Size { width: percent(1.0), height: auto() },
+                    aspect_ratio: Some(1.0),
+                    ..Default::default()
+                },
+            ),
+        ];
+        let container = Style {
+            display: Display::Grid,
+            size: wide(360.0),
+            grid_template_columns: vec![minmax(length(0.0), fr(1.0)); 3],
+            ..Default::default()
+        };
+        assert_eq!(images(container, &items), [[120.0, 80.0], [120.0, 120.0], [120.0, 120.0]]);
+    }
 }

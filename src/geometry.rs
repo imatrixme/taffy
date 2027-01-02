@@ -645,13 +645,30 @@ impl Size<Option<f32>> {
         }
     }
 
-    /// patched: a least or greatest size, passed through `aspect_ratio` to the other axis. Only an axis whose own
-    /// size is `auto` follows the ratio, so only that one takes the other's limit (css-sizing-4, 4.1).
-    pub(crate) fn maybe_transfer_limit(self, aspect_ratio: Option<f32>, size: Size<Dimension>) -> Size<Option<f32>> {
-        let both = self.maybe_apply_aspect_ratio(aspect_ratio);
+    /// patched: a least size, passed through `aspect_ratio` to the other axis. Only an axis whose own size is `auto`
+    /// follows the ratio, so only that one takes the other's limit, next to its own (css-sizing-4, 4.1).
+    pub(crate) fn maybe_transfer_min(self, aspect_ratio: Option<f32>, size: Size<Dimension>) -> Size<Option<f32>> {
+        self.transfer_limit(aspect_ratio, size, f32_max)
+    }
+    /// patched: the same for a greatest size.
+    pub(crate) fn maybe_transfer_max(self, aspect_ratio: Option<f32>, size: Size<Dimension>) -> Size<Option<f32>> {
+        self.transfer_limit(aspect_ratio, size, f32_min)
+    }
+    /// Keeps the stricter of an axis's own limit and the one the other axis gives it.
+    fn transfer_limit(
+        self,
+        aspect_ratio: Option<f32>,
+        size: Size<Dimension>,
+        stricter: fn(f32, f32) -> f32,
+    ) -> Size<Option<f32>> {
+        let Some(ratio) = aspect_ratio else { return self };
+        let with = |own: Option<f32>, other: Option<f32>, is_auto: bool| match (own, other.filter(|_| is_auto)) {
+            (Some(own), Some(other)) => Some(stricter(own, other)),
+            (own, other) => own.or(other),
+        };
         Size {
-            width: if size.width.is_auto() { both.width } else { self.width },
-            height: if size.height.is_auto() { both.height } else { self.height },
+            width: with(self.width, self.height.map(|height| height * ratio), size.width.is_auto()),
+            height: with(self.height, self.width.map(|width| width / ratio), size.height.is_auto()),
         }
     }
 }
